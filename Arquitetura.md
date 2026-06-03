@@ -144,11 +144,11 @@ Todos os componentes são orquestrados via `docker-compose.yml` na raiz do repos
 
 | Serviço | Imagem base | Porta exposta |
 |---|---|---|
-| `api-gateway` | `openjdk:21` | `8080` |
+| `api-gateway` | `openjdk:21` | `8080, 8081...` |
 | `eureka-server` | `openjdk:21` | `8761` |
-| `core-service` | `openjdk:21` | `8081` |
-| `order-service` | `openjdk:21` | `8082` |
-| `payment-service` | `openjdk:21` | `8083` |
+| `core-service` | `openjdk:21` | `8000, 8001...` |
+| `order-service` | `openjdk:21` | `8100, 8101...` |
+| `payment-service` | `openjdk:21` | `8200, 8201...` |
 | `rabbitmq` | `rabbitmq:3-management` | `5672` / `15672` |
 | `zipkin` | `openzipkin/zipkin` | `9411` |
 | `mysql-core` | `mysql:8` | `3307` |
