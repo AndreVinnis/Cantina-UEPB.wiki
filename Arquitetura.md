@@ -14,15 +14,15 @@ Clientes (Aluno / Atendente)
          ▼
    [ API Gateway ]  ◄──────────────►  [ Eureka Server ]
          │                                    ▲
-    roteamento                      registro  │  registro
-         │                ┌──────────────────┼──────────────────┐
-         ▼                ▼                  ▼                  ▼
-  [ Core Service ]  [ Order Service ] ──► [ Payment Service ]
-  MySQL: cantinas    MySQL: pedidos    MySQL: pagamentos
-                           │                  │
-                    RabbitMQ exchange          │ REST
-                    pedido.pronto              ▼
-                           │           [ AbacatePay ]
+     roteamento                     registro  │  registro
+         │                 ┌──────────────────┼──────────────────┐
+         ▼                 ▼                                     ▼
+  [ Core Service ]  [ Order Service ]     ─────────►     [ Payment Service ]
+  MySQL: cantinas    MySQL: pedidos                        MySQL: pagamentos
+                           │                                      │
+                    RabbitMQ exchange                             │ REST
+                      pedido.pronto                               ▼
+                           │                                [ AbacatePay ]
                            ▼
                     [ Frontend / WS ]
 
