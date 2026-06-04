@@ -9,6 +9,7 @@
 
 ### 🛠️ Documentação Técnica
 * [Arquitetura |🏗️](https://github.com/AndreVinnis/Cantina-UEPB/wiki/Arquitetura)
+* [Core Service |🧱](https://github.com/AndreVinnis/Cantina-UEPB/wiki/Core‐Service)
 
 ---
 > ☕ **Java 21 + Spring**
