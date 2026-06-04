@@ -8,7 +8,7 @@
 * [Equipe |👥]
 
 ### 🛠️ Documentação Técnica
-* [Arquitetura |🏗️](https://github.com/AndreVinnis/ProjetoFinalAccentureGrupo1/wiki/Arquitetura)
+* [Arquitetura |🏗️](https://github.com/AndreVinnis/Cantina-UEPB/wiki/Arquitetura)
 
 ---
 > ☕ **Java 21 + Spring**
