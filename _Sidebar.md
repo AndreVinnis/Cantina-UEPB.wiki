@@ -4,7 +4,7 @@
 ---
 
 ### 📌 Início
-* [Home |🏠]
+* [Home |🏠](https://github.com/AndreVinnis/Cantina-UEPB/wiki)
 * [Equipe |👥]
 
 ### 🛠️ Documentação Técnica
