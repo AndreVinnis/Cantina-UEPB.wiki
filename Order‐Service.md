@@ -1,4 +1,4 @@
-# 📦 Order Service
+# 🍔 Order Service
 
 Esta página descreve o design do **Order Service** — o microsserviço responsável por todo o ciclo de vida dos pedidos no sistema de gestão de cantinas universitárias.
 
