@@ -12,6 +12,8 @@ Esta página descreve o design do **Order Service** — o microsserviço respons
 - Manter a fila de produção em ordem cronológica estrita (FIFO)
 - Coordenar com o Payment Service quando o pagamento for via PIX
 - Publicar o evento `pedido.pronto` no RabbitMQ quando o atendente concluir o pedido
+- Decrementar o estoque de itens com controle quantitativo a cada pedido confirmado
+- Incrementar o estoque em caso de cancelamento de pedidos
 
 ---
 
@@ -44,6 +46,58 @@ Esta página descreve o design do **Order Service** — o microsserviço respons
 | `precoUnitario` | `BigDecimal` | Preço unitário (snapshot no momento do pedido) |
 
 > Os campos `nome` e `precoUnitario` são armazenados como snapshot para preservar o histórico, mesmo que o cardápio seja alterado posteriormente.
+
+---
+
+## Controle de Estoque
+
+O sistema suporta dois modos de disponibilidade para itens do cardápio, configurados no Core Service:
+
+### Modos de Disponibilidade
+
+| Modo | Descrição |
+|---|---|
+| `DISPONIBILIDADE_SIMPLES` | O item é marcado manualmente como **disponível** ou **indisponível** pelo atendente, sem controle de quantidade. Comportamento idêntico ao sistema anterior. |
+| `CONTROLE_ESTOQUE` | O item possui uma quantidade em estoque. O sistema decrementa automaticamente a cada pedido e incrementa em cancelamentos. Ao chegar a `0`, o item é marcado como **indisponível** automaticamente. |
+
+### Regras de Negócio do Estoque
+
+- A quantidade em estoque é **definida no início do dia** por um funcionário via endpoint autenticado.
+- O decremento ocorre no momento da **criação do pedido** (para `CAIXA`) ou da **confirmação do pagamento** (para `PIX`), garantindo que o estoque reflita apenas pedidos efetivamente confirmados.
+- Em caso de cancelamento, a quantidade é **restaurada** para itens com `CONTROLE_ESTOQUE`.
+- Quando o estoque de um item chega a `0`, ele passa automaticamente para `disponivel = false`. Ao ser reabastecido (quantidade > 0), ele volta para `disponivel = true` automaticamente.
+- Não é possível realizar um pedido com um item cujo estoque seja `0` ou que esteja `disponivel = false`.
+- O estoque é **por cantina** — cada cantina gerencia seu próprio estoque independentemente.
+
+### Fluxo de Decremento / Incremento
+
+```
+                       [Pedido criado - forma CAIXA]
+                                     │
+                                     ▼
+                       Decrementa estoque imediatamente
+                         (itens com CONTROLE_ESTOQUE)
+                                     │
+                               [Cancelamento]
+                                     │
+                                     ▼
+                              Restaura estoque
+
+                              
+
+                        [Pedido criado - forma PIX]
+                                      │
+                                      ▼
+                      Estoque reservado (sem decremento ainda)
+                                      │              
+                   ┌──────────────────┴──────────────────┐
+          [Pagamento confirmado]               [Timeout / Cancelamento]
+                   │                                     │
+                   ▼                                     ▼
+          Decrementa estoque            Nenhuma ação no estoque (não foi decrementado)
+```
+
+> **Nota sobre PIX:** para simplificar a consistência, o estoque de itens com `CONTROLE_ESTOQUE` só é decrementado após a confirmação do pagamento PIX. Pedidos em `AWAITING_PAYMENT` não bloqueiam estoque.
 
 ---
 
@@ -96,19 +150,20 @@ Esta página descreve o design do **Order Service** — o microsserviço respons
                                    │
                                    ▼
                               CANCELLED
+                   (estoque restaurado se CAIXA confirmado)
 ```
 
 ### Descrição dos Estados
 
 | Status | Descrição |
 |---|---|
-| `PENDING` | Pedido criado com forma de pagamento **CAIXA**. Entra diretamente na fila de produção; o pagamento ocorre na retirada. |
-| `AWAITING_PAYMENT` | Pedido criado com forma de pagamento **PIX**. Aguarda a confirmação do pagamento antes de entrar na fila de produção. |
-| `CONFIRMED` | Pagamento PIX confirmado via webhook. O pedido agora está visível na fila do atendente. |
+| `PENDING` | Pedido criado com forma de pagamento **CAIXA**. Entra diretamente na fila de produção; o pagamento ocorre na retirada. Estoque decrementado neste momento. |
+| `AWAITING_PAYMENT` | Pedido criado com forma de pagamento **PIX**. Aguarda a confirmação do pagamento antes de entrar na fila de produção. Estoque ainda não decrementado. |
+| `CONFIRMED` | Pagamento PIX confirmado via webhook. O pedido agora está visível na fila do atendente. Estoque decrementado neste momento. |
 | `IN_PROGRESS` | O atendente iniciou o preparo do pedido. |
 | `READY` | Pedido pronto para retirada. Evento `pedido.pronto` publicado no RabbitMQ. |
 | `COMPLETED` | Pedido retirado e encerrado. |
-| `CANCELLED` | Pedido cancelado (ex: timeout do PIX, cancelamento manual). |
+| `CANCELLED` | Pedido cancelado (ex: timeout do PIX, cancelamento manual). Estoque restaurado se havia sido decrementado. |
 
 ---
 
@@ -140,13 +195,14 @@ POST /pedidos
 O serviço:
 
 1. Valida os itens do cardápio (disponibilidade e preço) consultando o Core Service.
-2. Calcula o total do pedido.
-3. Persiste o pedido com o status inicial adequado à forma de pagamento:
-   - `CAIXA` → status `PENDING`
-   - `PIX` → status `AWAITING_PAYMENT`
-4. Gera o `sessionToken` (UUID v4).
-5. Se `PIX`: chama o Payment Service via REST para criar a cobrança e retorna o QR Code ao cliente.
-6. Retorna os dados do pedido ao cliente.
+2. **Para itens com `CONTROLE_ESTOQUE`:** verifica se a quantidade solicitada está disponível em estoque. Retorna `409 Conflict` se o estoque for insuficiente.
+3. Calcula o total do pedido.
+4. Persiste o pedido com o status inicial adequado à forma de pagamento:
+   - `CAIXA` → status `PENDING` + **decrementa estoque imediatamente**
+   - `PIX` → status `AWAITING_PAYMENT` (estoque decrementado apenas após confirmação)
+5. Gera o `sessionToken` (UUID v4).
+6. Se `PIX`: chama o Payment Service via REST para criar a cobrança e retorna o QR Code ao cliente.
+7. Retorna os dados do pedido ao cliente.
 
 **Response (forma PIX):**
 ```json
@@ -173,6 +229,17 @@ O serviço:
 }
 ```
 
+**Response (estoque insuficiente):**
+```json
+{
+  "status": 409,
+  "erro": "Estoque insuficiente",
+  "detalhes": [
+    { "cardapioItemId": "uuid-item-1", "estoqueDisponivel": 1, "quantidadeSolicitada": 2 }
+  ]
+}
+```
+
 ---
 
 ## Endpoints
@@ -194,11 +261,59 @@ O serviço:
 | `PATCH` | `/pedidos/{pedidoId}/entregar` | Marcar pedido como `COMPLETED` (apenas CAIXA) |
 | `PATCH` | `/pedidos/{pedidoId}/cancelar` | Cancelar pedido |
 
+### Endpoints de Estoque (requer JWT — funcionário da cantina)
+
+| Método | Rota | Descrição |
+|---|---|---|
+| `PUT` | `/estoque/{cantinaId}` | Definir ou atualizar as quantidades em estoque no início do dia |
+| `GET` | `/estoque/{cantinaId}` | Consultar o estoque atual da cantina |
+
+#### `PUT /estoque/{cantinaId}` — Abastecimento do dia
+
+Permite que um funcionário defina as quantidades iniciais (ou reabastecimento) dos itens com `CONTROLE_ESTOQUE`.
+
+**Request body:**
+```json
+{
+  "itens": [
+    { "cardapioItemId": "uuid-item-1", "quantidade": 20 },
+    { "cardapioItemId": "uuid-item-2", "quantidade": 15 }
+  ]
+}
+```
+
+**Response:**
+```json
+{
+  "cantinaId": "uuid-da-cantina",
+  "atualizadoEm": "2025-10-01T08:00:00Z",
+  "itens": [
+    { "cardapioItemId": "uuid-item-1", "nome": "Pastel de Carne", "estoqueAtual": 20, "disponivel": true },
+    { "cardapioItemId": "uuid-item-2", "nome": "Suco de Laranja", "estoqueAtual": 15, "disponivel": true }
+  ]
+}
+```
+
+> Itens com modo `DISPONIBILIDADE_SIMPLES` são ignorados neste endpoint — sua disponibilidade é gerenciada diretamente no Core Service.
+
+#### `GET /estoque/{cantinaId}` — Consulta de estoque
+
+**Response:**
+```json
+{
+  "cantinaId": "uuid-da-cantina",
+  "itens": [
+    { "cardapioItemId": "uuid-item-1", "nome": "Pastel de Carne", "estoqueAtual": 17, "disponivel": true },
+    { "cardapioItemId": "uuid-item-2", "nome": "Suco de Laranja", "estoqueAtual": 0, "disponivel": false }
+  ]
+}
+```
+
 ### Endpoint Interno (chamado pelo Payment Service)
 
 | Método | Rota | Descrição |
 |---|---|---|
-| `PATCH` | `/pedidos/{pedidoId}/confirmar-pagamento` | Atualizar status para `CONFIRMED` após pagamento PIX confirmado |
+| `PATCH` | `/pedidos/{pedidoId}/confirmar-pagamento` | Atualizar status para `CONFIRMED` após pagamento PIX confirmado e decrementar estoque |
 
 ---
 
@@ -288,11 +403,11 @@ Order Service  ◄──PATCH /confirmar-pagamento──  Payment Service
 3. O Order Service repassa o QR Code ao cliente e aguarda.
 4. Quando o pagamento é confirmado, o AbacatePay dispara o webhook para o Payment Service.
 5. O Payment Service chama `PATCH /pedidos/{pedidoId}/confirmar-pagamento` no Order Service.
-6. O Order Service atualiza o status para `CONFIRMED` e o pedido passa a aparecer na fila do atendente.
+6. O Order Service atualiza o status para `CONFIRMED`, **decrementa o estoque** dos itens com `CONTROLE_ESTOQUE` e o pedido passa a aparecer na fila do atendente.
 
 ### Timeout do PIX
 
-Pedidos em status `AWAITING_PAYMENT` que não forem confirmados dentro do prazo de expiração do QR Code são movidos para `CANCELLED` automaticamente por um job agendado (scheduler). O prazo padrão é de **5 minutos**, alinhado com a validade configurada na cobrança do AbacatePay.
+Pedidos em status `AWAITING_PAYMENT` que não forem confirmados dentro do prazo de expiração do QR Code são movidos para `CANCELLED` automaticamente por um job agendado (scheduler). O prazo padrão é de **5 minutos**, alinhado com a validade configurada na cobrança do AbacatePay. Como o estoque não foi decrementado para pedidos PIX não confirmados, **nenhuma restauração de estoque é necessária** neste caso.
 
 ---
 
@@ -350,7 +465,21 @@ O Order Service possui uma instância **MySQL dedicada** (`mysql-orders`, porta 
 │ quantidade       INT                 │
 │ preco_unitario   DECIMAL(10,2)       │
 └──────────────────────────────────────┘
+
+┌──────────────────────────────────────────┐
+│              estoque_itens               │
+├──────────────────────────────────────────┤
+│ id               UUID (PK)               │
+│ cantina_id       UUID                    │
+│ cardapio_item_id UUID                    │
+│ quantidade       INT                     │  ← quantidade atual em estoque
+│ atualizado_em    DATETIME                │
+│                                          │
+│ UNIQUE (cantina_id, cardapio_item_id)    │
+└──────────────────────────────────────────┘
 ```
+
+> A tabela `estoque_itens` armazena apenas os itens com modo `CONTROLE_ESTOQUE`. Itens com `DISPONIBILIDADE_SIMPLES` não possuem registro nessa tabela. A coluna `disponivel` não é armazenada aqui — ela é derivada do Core Service e atualizada automaticamente pelo Order Service quando `quantidade` chega a `0`.
 
 ---
 
@@ -362,6 +491,11 @@ O Order Service possui uma instância **MySQL dedicada** (`mysql-orders`, porta 
 - O `sessionToken` é válido apenas para o pedido ao qual está associado. Ele não expira por tempo, mas perde relevância após o pedido ser `COMPLETED` ou `CANCELLED`.
 - Itens são armazenados como snapshot no momento do pedido — alterações posteriores no cardápio não afetam pedidos já registrados.
 - O campo `cantinaId` embutido no JWT do atendente é utilizado para filtrar a fila, garantindo que um atendente só visualize pedidos de sua própria cantina.
+- **Itens com `CONTROLE_ESTOQUE`:** o estoque é decrementado na criação do pedido (CAIXA) ou na confirmação do pagamento (PIX). Pedidos não podem ser criados se o estoque for insuficiente.
+- **Itens com `DISPONIBILIDADE_SIMPLES`:** seguem o comportamento anterior — disponibilidade gerenciada manualmente, sem controle de quantidade.
+- O estoque zerado (`quantidade = 0`) aciona automaticamente a marcação do item como indisponível no Core Service.
+- O reabastecimento via `PUT /estoque/{cantinaId}` com quantidade > 0 reativa automaticamente a disponibilidade do item.
+- O decremento e incremento de estoque devem ser realizados de forma **atômica** (dentro da mesma transação do banco) junto à criação/cancelamento do pedido, para evitar inconsistências em cenários de concorrência.
 
 ---
 
