@@ -20,8 +20,10 @@ Cada cantina possui seu próprio conjunto de itens de cardápio e suas próprias
 - Cadastro e gerenciamento de itens do cardápio por cantina
 - Autenticação da cantina (por e-mail/senha) e emissão de JWT
 - Exposição pública do cardápio para clientes anônimos (alunos)
+- Gerenciamento do modo de disponibilidade dos itens (`DISPONIBILIDADE_SIMPLES` ou `CONTROLE_ESTOQUE`)
+- Atualização da disponibilidade de itens com `CONTROLE_ESTOQUE` quando notificado pelo Order Service (estoque zerado ou reabastecido)
 
-O Core Service **não** processa pedidos, pagamentos ou notificações. Essas responsabilidades pertencem ao Order Service e ao Payment Service respectivamente.
+O Core Service **não** processa pedidos, pagamentos, notificações ou movimentações de estoque. Essas responsabilidades pertencem ao Order Service e ao Payment Service respectivamente.
 
 ---
 
@@ -46,6 +48,7 @@ core-service/
     │       └── CantinaResponseDTO.java
     ├── cardapio/
     │   ├── ItemCardapio.java             # Entidade JPA
+    │   ├── ModoDisponibilidade.java      # Enum: DISPONIBILIDADE_SIMPLES, CONTROLE_ESTOQUE
     │   ├── ItemCardapioController.java
     │   ├── ItemCardapioService.java
     │   ├── ItemCardapioRepository.java
@@ -68,29 +71,39 @@ core-service/
 
 Representa uma cantina cadastrada no sistema. Contém as credenciais de acesso (e-mail e senha), permitindo que qualquer funcionário da cantina efetue login com essas informações.
 
-| Atributo     | Tipo                  | Descrição                                        |
-|--------------|-----------------------|--------------------------------------------------|
-| `id`         | `String (UUID)`       | Identificador único gerado automaticamente       |
-| `nome`       | `String`              | Nome da cantina — obrigatório                    |
-| `localizacao`| `String`              | Localização física — obrigatório                 |
-| `email`      | `String`              | E-mail de acesso, único no sistema — obrigatório |
-| `senhaHash`  | `String`              | Senha armazenada com BCrypt — obrigatório        |
-| `ativa`      | `boolean`             | Indica se a cantina está ativa                   |
-| `itens`      | `List<ItemCardapio>`  | Itens do cardápio vinculados a esta cantina      |
+| Atributo      | Tipo                  | Descrição                                        |
+|---------------|-----------------------|--------------------------------------------------|
+| `id`          | `String (UUID)`       | Identificador único gerado automaticamente       |
+| `nome`        | `String`              | Nome da cantina — obrigatório                    |
+| `localizacao` | `String`              | Localização física — obrigatório                 |
+| `email`       | `String`              | E-mail de acesso, único no sistema — obrigatório |
+| `senhaHash`   | `String`              | Senha armazenada com BCrypt — obrigatório        |
+| `ativa`       | `boolean`             | Indica se a cantina está ativa                   |
+| `itens`       | `List<ItemCardapio>`  | Itens do cardápio vinculados a esta cantina      |
 
 ### ItemCardapio
 
 Representa um item do cardápio vinculado a uma cantina específica.
 
-| Atributo     | Tipo            | Descrição                                          |
-|--------------|-----------------|----------------------------------------------------|
-| `id`         | `String (UUID)` | Identificador único gerado automaticamente         |
-| `nome`       | `String`        | Nome do item — obrigatório                         |
-| `descricao`  | `String`        | Descrição opcional do item                         |
-| `preco`      | `BigDecimal`    | Preço do item — obrigatório                        |
-| `categoria`  | `CategoriaItem` | Enum: `LANCHE`, `BEBIDA`, `SOBREMESA`              |
-| `disponivel` | `boolean`       | Indica se o item está disponível no momento        |
-| `cantina`    | `Cantina`       | Cantina à qual este item pertence — FK cantina_id  |
+| Atributo            | Tipo                  | Descrição                                                                                     |
+|---------------------|-----------------------|-----------------------------------------------------------------------------------------------|
+| `id`                | `String (UUID)`       | Identificador único gerado automaticamente                                                    |
+| `nome`              | `String`              | Nome do item — obrigatório                                                                    |
+| `descricao`         | `String`              | Descrição opcional do item                                                                    |
+| `preco`             | `BigDecimal`          | Preço do item — obrigatório                                                                   |
+| `categoria`         | `CategoriaItem`       | Enum: `LANCHE`, `BEBIDA`, `SOBREMESA`                                                         |
+| `disponivel`        | `boolean`             | Indica se o item está disponível no momento                                                   |
+| `modoDisponibilidade` | `ModoDisponibilidade` | Enum: `DISPONIBILIDADE_SIMPLES` ou `CONTROLE_ESTOQUE` — padrão: `DISPONIBILIDADE_SIMPLES`   |
+| `cantina`           | `Cantina`             | Cantina à qual este item pertence — FK cantina_id                                             |
+
+### `ModoDisponibilidade` (Enum)
+
+| Valor                  | Descrição                                                                                                              |
+|------------------------|------------------------------------------------------------------------------------------------------------------------|
+| `DISPONIBILIDADE_SIMPLES` | A disponibilidade é gerenciada manualmente pelo atendente via endpoint. Sem controle de quantidade.                 |
+| `CONTROLE_ESTOQUE`     | A disponibilidade é controlada automaticamente pelo Order Service com base na quantidade em estoque. O atendente define a quantidade no início do dia e o sistema zera a disponibilidade quando o estoque acaba. |
+
+> O campo `disponivel` continua existindo para ambos os modos. Para itens com `CONTROLE_ESTOQUE`, ele é atualizado automaticamente pelo Order Service — não deve ser alterado manualmente pelo atendente enquanto o controle de estoque estiver ativo.
 
 ### Diagrama de Relacionamento
 
@@ -146,12 +159,15 @@ Define quais rotas são públicas e quais exigem JWT válido.
 
 **Rotas públicas (sem JWT):**
 - `GET  /cantinas`
+- `GET  /cantinas/{id}`
 - `GET  /cantinas/{id}/cardapio`
 - `POST /auth/login`
 
 **Rotas protegidas (JWT obrigatório):**
 - `POST / PUT / DELETE /cantinas/**`
 - `POST / PUT / DELETE /cantinas/{id}/cardapio/**`
+- `PATCH /cantinas/{id}/cardapio/{itemId}/disponibilidade`
+- `PATCH /cantinas/{id}/cardapio/{itemId}/disponibilidade-estoque` *(chamada interna do Order Service)*
 
 ---
 
@@ -159,19 +175,22 @@ Define quais rotas são públicas e quais exigem JWT válido.
 
 ### Resumo
 
-| Método   | Path                                                      | Acesso     | Descrição                       |
-|----------|-----------------------------------------------------------|------------|---------------------------------|
-| `POST`   | `/auth/login`                                             | Público    | Autentica e retorna JWT         |
-| `GET`    | `/cantinas`                                               | Público    | Lista cantinas ativas           |
-| `GET`    | `/cantinas/{id}`                                          | Público    | Detalha uma cantina             |
-| `POST`   | `/cantinas`                                               | Protegido  | Cadastra cantina                |
-| `PUT`    | `/cantinas/{id}`                                          | Protegido  | Atualiza cantina                |
-| `DELETE` | `/cantinas/{id}`                                          | Protegido  | Desativa cantina (soft delete)  |
-| `GET`    | `/cantinas/{id}/cardapio`                                 | Público    | Lista itens disponíveis         |
-| `POST`   | `/cantinas/{id}/cardapio`                                 | Protegido  | Adiciona item                   |
-| `PUT`    | `/cantinas/{id}/cardapio/{itemId}`                        | Protegido  | Atualiza item                   |
-| `PATCH`  | `/cantinas/{id}/cardapio/{itemId}/disponibilidade`        | Protegido  | Alterna disponibilidade         |
-| `DELETE` | `/cantinas/{id}/cardapio/{itemId}`                        | Protegido  | Remove item                     |
+| Método   | Path                                                               | Acesso     | Descrição                                                   |
+|----------|--------------------------------------------------------------------|------------|-------------------------------------------------------------|
+| `POST`   | `/auth/login`                                                      | Público    | Autentica e retorna JWT                                     |
+| `GET`    | `/cantinas`                                                        | Público    | Lista cantinas ativas                                       |
+| `GET`    | `/cantinas/{id}`                                                   | Público    | Detalha uma cantina                                         |
+| `POST`   | `/cantinas`                                                        | Protegido  | Cadastra cantina                                            |
+| `PUT`    | `/cantinas/{id}`                                                   | Protegido  | Atualiza cantina                                            |
+| `DELETE` | `/cantinas/{id}`                                                   | Protegido  | Desativa cantina (soft delete)                              |
+| `GET`    | `/cantinas/{id}/cardapio`                                          | Público    | Lista itens disponíveis                                     |
+| `POST`   | `/cantinas/{id}/cardapio`                                          | Protegido  | Adiciona item                                               |
+| `PUT`    | `/cantinas/{id}/cardapio/{itemId}`                                 | Protegido  | Atualiza item                                               |
+| `PATCH`  | `/cantinas/{id}/cardapio/{itemId}/disponibilidade`                 | Protegido  | Alterna disponibilidade (apenas `DISPONIBILIDADE_SIMPLES`)  |
+| `PATCH`  | `/cantinas/{id}/cardapio/{itemId}/disponibilidade-estoque`         | Interno    | Atualiza disponibilidade por estoque (Order Service)        |
+| `DELETE` | `/cantinas/{id}/cardapio/{itemId}`                                 | Protegido  | Remove item                                                 |
+
+---
 
 ### Autenticação
 
@@ -237,16 +256,28 @@ Desativa uma cantina (soft delete — altera o campo `ativa` para `false`). **Pr
 #### `GET /cantinas/{cantinaId}/cardapio`
 Retorna todos os itens disponíveis do cardápio de uma cantina. **Público.**
 
+A resposta inclui o campo `modoDisponibilidade`, permitindo que o frontend saiba quais itens possuem controle de estoque e quais são gerenciados manualmente.
+
 **Response `200 OK`:**
 ```json
 [
   {
-    "id":         "uuid",
-    "nome":       "Coxinha",
-    "descricao":  "Coxinha de frango com catupiry",
-    "preco":      6.50,
-    "categoria":  "LANCHE",
-    "disponivel": true
+    "id":                  "uuid-1",
+    "nome":                "Pastel de Carne",
+    "descricao":           "Pastel frito com recheio de carne moída",
+    "preco":               8.00,
+    "categoria":           "LANCHE",
+    "disponivel":          true,
+    "modoDisponibilidade": "CONTROLE_ESTOQUE"
+  },
+  {
+    "id":                  "uuid-2",
+    "nome":                "Coxinha",
+    "descricao":           "Coxinha de frango com catupiry",
+    "preco":               6.50,
+    "categoria":           "LANCHE",
+    "disponivel":          true,
+    "modoDisponibilidade": "DISPONIBILIDADE_SIMPLES"
   }
 ]
 ```
@@ -256,22 +287,29 @@ Adiciona um novo item ao cardápio da cantina. **Protegido.**
 
 O `cantinaId` do token JWT deve corresponder ao `cantinaId` da rota — uma cantina só pode gerenciar o próprio cardápio.
 
+O campo `modoDisponibilidade` é opcional e assume `DISPONIBILIDADE_SIMPLES` por padrão.
+
 **Request body:**
 ```json
 {
-  "nome":       "Coxinha",
-  "descricao":  "Coxinha de frango com catupiry",
-  "preco":      6.50,
-  "categoria":  "LANCHE",
-  "disponivel": true
+  "nome":                "Pastel de Carne",
+  "descricao":           "Pastel frito com recheio de carne moída",
+  "preco":               8.00,
+  "categoria":           "LANCHE",
+  "disponivel":          true,
+  "modoDisponibilidade": "CONTROLE_ESTOQUE"
 }
 ```
 
 #### `PUT /cantinas/{cantinaId}/cardapio/{itemId}`
-Atualiza um item do cardápio. Mesmo controle de autorização por `cantinaId`. **Protegido.**
+Atualiza um item do cardápio, incluindo a possibilidade de alterar o `modoDisponibilidade`. Mesmo controle de autorização por `cantinaId`. **Protegido.**
+
+> Ao alterar o `modoDisponibilidade` de `CONTROLE_ESTOQUE` para `DISPONIBILIDADE_SIMPLES`, o registro de estoque correspondente no Order Service deixa de ser utilizado, mas não é removido automaticamente. Recomenda-se comunicar a equipe para limpeza manual se necessário.
 
 #### `PATCH /cantinas/{cantinaId}/cardapio/{itemId}/disponibilidade`
 Alterna a disponibilidade de um item sem editar os demais campos. **Protegido.**
+
+**Restrição:** este endpoint só pode ser utilizado em itens com `modoDisponibilidade = DISPONIBILIDADE_SIMPLES`. Tentativas de alterar manualmente a disponibilidade de itens com `CONTROLE_ESTOQUE` retornam `422 Unprocessable Entity`, pois a disponibilidade desses itens é controlada automaticamente pelo Order Service.
 
 **Request body:**
 ```json
@@ -279,6 +317,37 @@ Alterna a disponibilidade de um item sem editar os demais campos. **Protegido.**
   "disponivel": false
 }
 ```
+
+**Response `422 Unprocessable Entity` (item com CONTROLE_ESTOQUE):**
+```json
+{
+  "status": 422,
+  "erro": "Operação não permitida",
+  "mensagem": "A disponibilidade deste item é gerenciada automaticamente pelo controle de estoque. Use o endpoint de abastecimento no Order Service."
+}
+```
+
+#### `PATCH /cantinas/{cantinaId}/cardapio/{itemId}/disponibilidade-estoque`
+Endpoint **interno**, chamado exclusivamente pelo Order Service para atualizar a disponibilidade de itens com `CONTROLE_ESTOQUE` quando o estoque zera ou é reabastecido.
+
+Não deve ser exposto publicamente pelo API Gateway.
+
+**Request body:**
+```json
+{
+  "disponivel": false
+}
+```
+
+**Response `200 OK`:**
+```json
+{
+  "id":         "uuid-do-item",
+  "disponivel": false
+}
+```
+
+**Response `422 Unprocessable Entity`:** retornado se o item possuir `modoDisponibilidade = DISPONIBILIDADE_SIMPLES`, pois itens simples não devem ter sua disponibilidade alterada por este endpoint.
 
 #### `DELETE /cantinas/{cantinaId}/cardapio/{itemId}`
 Remove um item do cardápio. **Protegido.**
@@ -291,11 +360,18 @@ Remove um item do cardápio. **Protegido.**
 
 O Core Service se registra no Eureka sob o nome `core-service`. O API Gateway roteia para ele as requisições cujos paths começam com `/cantinas` e `/auth`.
 
+O endpoint `PATCH /cantinas/{id}/cardapio/{itemId}/disponibilidade-estoque` **não deve ser roteado pelo API Gateway para o público externo** — apenas chamadas internas de outros serviços (via rede interna do Docker/Kubernetes) devem alcançá-lo.
+
 O Core Service é o **emissor** do JWT. O API Gateway e os demais serviços apenas validam o token usando o mesmo secret — nunca chamam o Core Service para verificar autenticação.
 
 ### Order Service
 
-O Order Service consome o endpoint público `GET /cantinas/{cantinaId}/cardapio` para exibir ao aluno os itens disponíveis no momento do pedido e validar se os itens solicitados existem e estão disponíveis.
+O Order Service consome o endpoint público `GET /cantinas/{cantinaId}/cardapio` para exibir ao aluno os itens disponíveis no momento do pedido e validar se os itens solicitados existem, estão disponíveis e qual é o seu `modoDisponibilidade`.
+
+Adicionalmente, o Order Service chama o endpoint interno `PATCH /cantinas/{cantinaId}/cardapio/{itemId}/disponibilidade-estoque` nos seguintes momentos:
+
+- Quando o estoque de um item com `CONTROLE_ESTOQUE` chega a `0` → seta `disponivel = false`.
+- Quando o estoque é reabastecido via `PUT /estoque/{cantinaId}` e a quantidade passa a ser > 0 → seta `disponivel = true`.
 
 ### Zipkin
 
@@ -333,3 +409,5 @@ management.zipkin.tracing.endpoint=http://zipkin:9411/api/v2/spans
 | `EUREKA_URL`         | Endereço do Eureka Server                  | `http://eureka-server:8761/eureka`         |
 
 ---
+
+*Próximo: [Order Service](Order-Service)*
