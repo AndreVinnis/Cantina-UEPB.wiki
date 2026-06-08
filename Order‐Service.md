@@ -83,12 +83,12 @@ O sistema suporta dois modos de disponibilidade para itens do cardápio, configu
                                      ▼
                               Restaura estoque
 
-                              
 
-                        [Pedido criado - forma PIX]
+
+                         [Pedido criado - forma PIX]
                                       │
                                       ▼
-                      Estoque reservado (sem decremento ainda)
+                   Estoque reservado (sem decremento ainda)
                                       │              
                    ┌──────────────────┴──────────────────┐
           [Pagamento confirmado]               [Timeout / Cancelamento]
