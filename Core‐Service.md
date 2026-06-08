@@ -94,6 +94,7 @@ Representa um item do cardápio vinculado a uma cantina específica.
 | `categoria`         | `CategoriaItem`       | Enum: `LANCHE`, `BEBIDA`, `SOBREMESA`                                                         |
 | `disponivel`        | `boolean`             | Indica se o item está disponível no momento                                                   |
 | `modoDisponibilidade` | `ModoDisponibilidade` | Enum: `DISPONIBILIDADE_SIMPLES` ou `CONTROLE_ESTOQUE` — padrão: `DISPONIBILIDADE_SIMPLES`   |
+| `estoque`           | `Integer`             | Quantidade disponível no estoque atualmente (caso tenha)                                      |
 | `cantina`           | `Cantina`             | Cantina à qual este item pertence — FK cantina_id                                             |
 
 ### `ModoDisponibilidade` (Enum)
