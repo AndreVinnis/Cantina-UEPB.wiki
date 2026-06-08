@@ -9,7 +9,7 @@
 
 ### 🛠️ Documentação Técnica
 * [Arquitetura |🏗️](https://github.com/AndreVinnis/Cantina-UEPB/wiki/Arquitetura)
-* [Core Service |🧱](https://github.com/AndreVinnis/Cantina-UEPB/wiki/Core‐Service)
+* [Core Service |⚙️](https://github.com/AndreVinnis/Cantina-UEPB/wiki/Core‐Service)
 * [Order Service |🍔](https://github.com/AndreVinnis/Cantina-UEPB/wiki/Order‐Service)
 * [Payment Service|💳](https://github.com/AndreVinnis/Cantina-UEPB/wiki/Payment‐Service)
 
