@@ -14,7 +14,7 @@
 * [Payment Service|💳](https://github.com/AndreVinnis/Cantina-UEPB/wiki/Payment‐Service)
 
 ### Modo de trabalhos
-* [Acordos da equipe] ()
+* [Acordos da equipe](https://github.com/AndreVinnis/Cantina-UEPB/wiki/Acordos‐Da‐Equipe)
 
 ---
 > ☕ **Java 21 + Spring**
