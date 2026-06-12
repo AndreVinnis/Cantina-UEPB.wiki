@@ -13,6 +13,9 @@
 * [Order Service |🍔](https://github.com/AndreVinnis/Cantina-UEPB/wiki/Order‐Service)
 * [Payment Service|💳](https://github.com/AndreVinnis/Cantina-UEPB/wiki/Payment‐Service)
 
+### Modo de trabalhos
+* [Acordos da equipe] ()
+
 ---
 > ☕ **Java 21 + Spring**
 > 🐋 **Docker**
