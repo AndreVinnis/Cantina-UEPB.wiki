@@ -75,7 +75,6 @@ Representa uma cantina cadastrada no sistema. Contém as credenciais de acesso (
 |---------------|-----------------------|--------------------------------------------------|
 | `id`          | `String (UUID)`       | Identificador único gerado automaticamente       |
 | `nome`        | `String`              | Nome da cantina — obrigatório                    |
-| `localizacao` | `String`              | Localização física — obrigatório                 |
 | `email`       | `String`              | E-mail de acesso, único no sistema — obrigatório |
 | `senhaHash`   | `String`              | Senha armazenada com BCrypt — obrigatório        |
 | `ativa`       | `boolean`             | Indica se a cantina está ativa                   |
