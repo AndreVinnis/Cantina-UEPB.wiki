@@ -26,6 +26,7 @@ Esta página descreve o design do **Order Service** — o microsserviço respons
 | `id` | `UUID` | Identificador único do pedido |
 | `sessionToken` | `UUID v4` | Token opaco para rastreamento pelo aluno |
 | `cantinaId` | `UUID` | Referência à cantina do pedido |
+| `nomeCantina` | `String` | Referência o nome da cantina |
 | `nomeCliente` | `String` | Nome informado pelo aluno no momento do pedido |
 | `itens` | `List<ItemPedido>` | Itens solicitados com quantidade e preço unitário |
 | `total` | `BigDecimal` | Soma calculada dos itens |
