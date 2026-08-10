@@ -34,7 +34,6 @@ A plataforma descentraliza o atendimento e digitaliza todo o fluxo financeiro e 
 ### Módulo de Gestão (Cantina)
 * **RF-005 (Fila de Produção):** O sistema deve listar visualmente os pedidos confirmados por ordem cronológica restrita de pagamento (mecanismo FIFO).
 * **RF-006 (Identificação do Aluno):** Cada registo de pedido na fila deve apresentar de forma clara o nome e a matrícula do aluno para evitar trocas no momento da entrega.
-* **O sistema deve permitir que o atendente altere o status do pedido para "Pronto", notificando o aluno.**
 
 ---
 
